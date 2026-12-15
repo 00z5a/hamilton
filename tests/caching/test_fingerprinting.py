@@ -425,6 +425,75 @@ def test_hash_numpy_different_dtypes_differ():
     assert fingerprinting.hash_value(a) != fingerprinting.hash_value(b)
 
 
+def test_hash_numpy_object_array_hashes_content_not_pointers():
+    """``dtype=object`` arrays store pointers, so the hash must cover the objects
+    the array refers to, not their addresses."""
+    a = np.empty(1, dtype=object)
+    a[0] = [1, 2]
+    b = np.empty(1, dtype=object)
+    b[0] = [1, 2]  # equal content, different list instance
+    assert fingerprinting.hash_value(a) == fingerprinting.hash_value(b)
+
+    c = np.empty(1, dtype=object)
+    c[0] = [1, 3]
+    assert fingerprinting.hash_value(a) != fingerprinting.hash_value(c)
+
+
+def test_hash_numpy_object_array_changes_when_referenced_object_is_mutated():
+    """Mutating an object in place must not leave the fingerprint (and hence the
+    cache key) unchanged."""
+    elem = [1]
+    array = np.empty(1, dtype=object)
+    array[0] = elem
+    before = fingerprinting.hash_value(array)
+    elem.append(2)
+    assert fingerprinting.hash_value(array) != before
+
+
+def test_hash_numpy_object_array_keeps_shape_and_order():
+    flat = np.array(["a", "b", "c", "d"], dtype=object)
+    assert fingerprinting.hash_value(flat) != fingerprinting.hash_value(flat.reshape(2, 2))
+    assert fingerprinting.hash_value(flat) != fingerprinting.hash_value(flat[::-1])
+
+
+def test_hash_numpy_object_array_unhashable_element():
+    class Opaque:
+        __slots__ = ()
+
+    array = np.empty(1, dtype=object)
+    array[0] = Opaque()
+    assert fingerprinting.hash_value(array) == fingerprinting.UNHASHABLE
+
+
+def test_hash_numpy_object_array_self_reference_is_unhashable():
+    array = np.empty(1, dtype=object)
+    array[0] = array
+    assert fingerprinting.hash_value(array) == fingerprinting.UNHASHABLE
+
+
+def test_hash_numpy_object_array_of_arrays_hashes_content():
+    a = np.empty(2, dtype=object)
+    a[0], a[1] = np.array([1, 2]), np.array([3])
+    b = np.empty(2, dtype=object)
+    b[0], b[1] = np.array([1, 2]), np.array([3])
+    c = np.empty(2, dtype=object)
+    c[0], c[1] = np.array([1, 2]), np.array([4])
+    assert fingerprinting.hash_value(a) == fingerprinting.hash_value(b)
+    assert fingerprinting.hash_value(a) != fingerprinting.hash_value(c)
+
+
+def test_hash_numpy_structured_array_with_object_field():
+    dtype = np.dtype([("id", np.int64), ("payload", object)])
+    a = np.empty(1, dtype=dtype)
+    a[0] = (1, [1, 2])
+    b = np.empty(1, dtype=dtype)
+    b[0] = (1, [1, 2])
+    c = np.empty(1, dtype=dtype)
+    c[0] = (1, [1, 3])
+    assert fingerprinting.hash_value(a) == fingerprinting.hash_value(b)
+    assert fingerprinting.hash_value(a) != fingerprinting.hash_value(c)
+
+
 def test_hash_pandas_same_data_matches():
     """Identical pandas DataFrames must produce the same hash (determinism)."""
     a = pd.DataFrame({"x": [1, 2], "y": [3, 4]})

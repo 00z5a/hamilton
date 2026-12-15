@@ -358,6 +358,17 @@ def hash_numpy_array(obj, *args, depth: int = 0, **kwargs) -> str:
     Without metadata, arrays with the same raw bytes but different shapes
     or dtypes (e.g., shape=(6,) vs shape=(2,3), or float32 vs int32 with
     identical bit patterns) would produce identical hashes.
+
+    Arrays holding Python objects (``dtype=object`` or structured dtypes with an
+    object field) store pointers, so ``tobytes()`` would fingerprint object
+    addresses rather than values. Their elements are hashed individually instead.
     """
     metadata = f"{obj.shape}:{obj.dtype}".encode()
+    if obj.dtype.hasobject:
+        if depth > MAX_DEPTH:
+            return UNHASHABLE
+        elements_hash = hash_sequence(obj.ravel().tolist(), depth=depth)
+        if elements_hash == UNHASHABLE:
+            return UNHASHABLE
+        return hash_bytes(metadata + elements_hash.encode(), depth=depth)
     return hash_bytes(metadata + obj.tobytes(), depth=depth)
